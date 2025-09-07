@@ -1,0 +1,151 @@
+auto_issue_one_cmd_slave1(u16 *R)：
+static int auto_issue_one_cmd_slave1(u16 *R)
+{
+    u16 light_low_e, light_high_e;
+    u16 soilHumi_low_e, soilHumi_high_e;
+    u16 co2_low_e, co2_high_e;
+    u16 airHumi_low_e, airHumi_high_e;
+    u16 airTemp_high_x10, airTemp_low_x10;
+
+
+    /* 从缓存取值（不触发 I2C 读） */
+    light_low_e       = Limits_Get_LightLow();
+    light_high_e      = Limits_Get_LightHigh();
+    soilHumi_low_e    = Limits_Get_SoilHumiLow();
+    soilHumi_high_e   = Limits_Get_SoilHumiHigh();
+    co2_low_e         = Limits_Get_CO2Low();
+    co2_high_e        = Limits_Get_CO2High();
+    airHumi_low_e     = Limits_Get_AirHumiLow();
+    airHumi_high_e    = Limits_Get_AirHumiHigh();
+    airTemp_high_x10  = Limits_Get_AirTempHigh_x10();
+    airTemp_low_x10   = Limits_Get_AirTempLow_x10();
+
+    /* 原有控制逻辑……（保持不变） */    
+		if (!R[6] && R[1] < soilHumi_low_e) {
+        if (RS485_TryWrite(0x01, 0x01, 0x01)) { R[6] = 1; return 1; }
+    } else if (R[6] && R[1] > soilHumi_high_e) {
+        if (RS485_TryWrite(0x01, 0x01, 0x02)) { R[6] = 0; return 1; }
+    }
+		
+    if (!R[8] && R[0] < light_low_e) {
+        if (RS485_TryWrite(0x01, 0x03, 0x01)) { R[8] = 1; return 1; }
+    } else if (R[8] && R[0] > light_high_e) {
+        if (RS485_TryWrite(0x01, 0x03, 0x02)) { R[8] = 0; return 1; }
+    }
+
+
+
+    fan_on  = (R[4] >= airTemp_high_x10) || (R[5] >= airHumi_high_e) || (R[3] >= co2_high_e);
+    fan_off = (R[4] <= airTemp_low_x10)  && (R[5] <= airHumi_low_e)  && (R[3] <= co2_low_e);
+
+    if (!R[7] && fan_on) {
+        if (RS485_TryWrite(0x01, 0x02, 0x01)) { R[7] = 1; return 1; }
+    } else if (R[7] && fan_off) {
+        if (RS485_TryWrite(0x01, 0x02, 0x02)) { R[7] = 0; return 1; }
+    }
+    return 0;
+}
+这段函数做的是“给从机2（地址 0x02）发自动控制命令，一次最多发一条”。核心有三点：先取阈值→分设备带“迟滞”判断→命中就下发并立即返回。
+
+参与的量是谁
+
+R[]：从机当前实测/状态缓存（你采回来的寄存器）
+
+约定常用索引：R[0]=光照，R[1]=土壤湿度(%)，R[3]=CO2(ppm)，R[4]=空气温度×10(℃)，R[5]=空气湿度(%)，R[6]=泵开关(0/1)，R[7]=风扇(0/1)，R[8]=灯(0/1)。
+
+Limits_Get_*()：从缓存取到的上下限（EEPROM 的镜像）。空气温度取的是“×10 的整数”，正好能和 R[4] 直接比较。
+
+RS485_TryWrite(地址, 功能码, 命令)：尝试下发命令，成功才返回真。
+
+
+auto_issue_one_cmd_slave2(u16 *R) ：控制顺序&迟滞逻辑（防抖）
+
+函数按 灯 → 水泵 → 风扇 的优先级依次判断；一旦某个动作成功，就更新 R[] 中对应状态并 return 1，保证一轮只发一条。
+
+1) 灯（R[8]）
+if (!R[8] && R[0] < light_low_e)  -> 开灯(0x03,0x01)
+else if (R[8] && R[0] > light_high_e) -> 关灯(0x03,0x02)
+
+
+开用“低阈值”，关用“高阈值” → 形成迟滞区（low…high），光照在这个区间内不会反复开关。
+
+2) 水泵（R[6]）
+if (!R[6] && R[1] < soilHumi_low_e)  -> 开泵(0x01,0x01)
+else if (R[6] && R[1] > soilHumi_high_e) -> 关泵(0x01,0x02)
+
+
+同样是低开高关的迟滞，避免湿度在边缘来回抖动。
+
+3) 风扇（R[7]）
+fan_on  = (R[4] >= airTemp_high_x10) || (R[5] >= airHumi_high_e) || (R[3] >= co2_high_e);
+fan_off = (R[4] <= airTemp_low_x10)  && (R[5] <= airHumi_low_e)  && (R[3] <= co2_low_e);
+
+if (!R[7] && fan_on)  -> 开风扇(0x02,0x01)
+else if (R[7] && fan_off) -> 关风扇(0x02,0x02)
+
+
+开启条件是“任一指标过高”(OR)；
+
+关闭条件是“所有指标都回到低阈值以下”(AND)；
+这比“低开高关”更稳：只要还有一项高，就不会关。
+
+返回值
+
+成功发出某条命令就返回 1；本轮没命中任何动作返回 0。
+
+立刻修改对应的 R[6]/R[7]/R[8]，避免同一轮重复触发。
+
+整体上，就是一个“按优先级，一次一条，带迟滞”的自动控制器。
+
+
+
+
+
+485和at24c02字节存储与发送是大端还是小端模式
+485高位在前：大端模式
+
+at24c02：/* ===== 写/读 两字节（u16），低字节在前 ===== */
+void EE_WriteU16(u16 addr, u16 v)
+{
+    AT24CXX_WriteOneByte(addr,     (u8)(v & 0xFF));
+    AT24CXX_WriteOneByte(addr + 1, (u8)((v >> 8) & 0xFF));
+}
+u16 EE_ReadU16(u16 addr)
+{
+    u16 lo = AT24CXX_ReadOneByte(addr);
+    u16 hi = AT24CXX_ReadOneByte(addr + 1);
+    return (u16)((hi << 8) | lo);
+}
+    u16 e_light_high     = EE_ReadU16(EE_ADDR_LIGHT_H);
+例：
+当存储的数据为 300lux 时，通过提供的函数进行存取的完整过程如下：
+1. 数据准备：300lux 的十六进制表示
+300 是 16 位无符号整数（u16），其十进制转十六进制为：
+300 = 0x12C（二进制为 00000001 00101100）
+
+高 8 位：0x01（二进制 00000001）
+低 8 位：0x2C（二进制 00101100）
+2. 写入过程（EE_WriteU16 函数）
+假设写入地址为 EE_ADDR_LIGHT_H（即存储 300lux 的目标地址），调用 EE_WriteU16(EE_ADDR_LIGHT_H, 300) 时：
+
+第一步：向地址 EE_ADDR_LIGHT_H 写入低 8 位
+AT24CXX_WriteOneByte(EE_ADDR_LIGHT_H, (u8)(300 & 0xFF))
+计算：300 & 0xFF = 0x2C（仅保留低 8 位），因此该地址存储 0x2C。
+第二步：向地址 EE_ADDR_LIGHT_H + 1 写入高 8 位
+AT24CXX_WriteOneByte(EE_ADDR_LIGHT_H + 1, (u8)((300 >> 8) & 0xFF))
+计算：300 >> 8 = 0x01（右移 8 位取高 8 位），再与 0xFF 运算仍为 0x01，因此该地址存储 0x01。
+3. 读取过程（EE_ReadU16 函数）
+调用 u16 e_light_high = EE_ReadU16(EE_ADDR_LIGHT_H) 时：
+
+第一步：从地址 EE_ADDR_LIGHT_H 读取低 8 位
+u16 lo = AT24CXX_ReadOneByte(EE_ADDR_LIGHT_H)，得到 lo = 0x2C。
+第二步：从地址 EE_ADDR_LIGHT_H + 1 读取高 8 位
+u16 hi = AT24CXX_ReadOneByte(EE_ADDR_LIGHT_H + 1)，得到 hi = 0x01。
+第三步：重组 16 位数据
+return (u16)((hi << 8) | lo)
+计算：hi << 8 = 0x01 << 8 = 0x100，再与 lo（0x2C） 进行或运算：0x100 | 0x2C = 0x12C = 300。
+最终结果
+变量 e_light_high 读取到的值为 300，与原始存储的 300lux 一致，完成完整的存取闭环。
+
+
+

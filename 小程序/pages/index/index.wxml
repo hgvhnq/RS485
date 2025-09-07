@@ -1,0 +1,241 @@
+<!--
+  485主机 · 前端首页
+  说明：
+  - 该 WXML 只负责“展示”和“触发事件”，不写任何业务逻辑；
+  - 所有数据都从 index.js 的 Page.data 里来；
+  - 所有行为（刷新、轮询开关、控制开关、阈值保存等）都调用 index.js 中的方法。
+-->
+
+<view class="page"><!-- 页面容器：用于整体留白与布局 -->
+
+<!-- ========== 设备信息卡片 ========== -->
+<view class="section"><!-- 每一块的外层分组 -->
+  <view class="title">设备信息</view>
+  <view class="card"><!-- 卡片外观（圆角、阴影在 wxss 中定义） -->
+
+    <!-- 产品ID、设备名两行键值展示（kv 行样式在 wxss） -->
+    <view class="kv">
+      <text class="label">产品ID</text>
+      <text class="val">{{productId}}</text>
+    </view>
+
+    <view class="kv">
+      <text class="label">设备名</text>
+      <text class="val">{{deviceName}}</text>
+    </view>
+
+    <!-- 手动刷新、开关轮询两个按钮 -->
+    <view class="btn-row">
+      <!-- 点击后立即请求 OneNet 最新属性；绑定的是 index.js 的 refreshNow() -->
+      <button class="ghost" bindtap="refreshNow">手动刷新</button>
+
+      <!-- 切换轮询：当 polling 为 true 显示“停止轮询”，否则显示“开始轮询” -->
+      <button class="primary" bindtap="togglePolling">
+        {{polling? '停止轮询' : '开始轮询'}}
+      </button>
+    </view>
+
+    <!-- 小字提示：显示当前轮询周期（秒） -->
+    <view class="small" style="margin-top:12rpx;">
+      每 {{pollMs/1000}} 秒轮询一次 OneNet 最新属性
+    </view>
+  </view>
+</view>
+
+<!-- ========== 从机1 实时数据与控制 ========== -->
+<view class="section">
+  <view class="title">从机 1（实时数据）</view>
+  <view class="card">
+
+    <!-- 3 列网格，显示 6 组传感器值（grid3 样式在 wxss） -->
+    <view class="grid3">
+      <view class="kv"><text class="label">光照(Lux)</text><text class="val">{{s1.light}}</text></view>
+      <view class="kv"><text class="label">土壤湿度(%)</text><text class="val">{{s1.soil_humi}}</text></view>
+      <view class="kv"><text class="label">土壤温度(°C)</text><text class="val">{{s1.soil_temp}}</text></view>
+      <view class="kv"><text class="label">CO₂(ppm)</text><text class="val">{{s1.co2}}</text></view>
+      <view class="kv"><text class="label">空气温度(°C)</text><text class="val">{{s1.air_temp}}</text></view>
+      <view class="kv"><text class="label">空气湿度(%RH)</text><text class="val">{{s1.air_humi}}</text></view>
+    </view>
+
+    <!-- 三个开关控件：checked 双向受控；bindchange 调用 onSwitch
+         data-key 指示控制对象（led/fan/bump）
+         data-slave 指示从机编号（1/2）
+    -->
+    <view class="switch-line"><text>照明</text>
+      <switch checked="{{s1.led}}" bindchange="onSwitch" data-key="led" data-slave="1"/>
+    </view>
+
+    <view class="switch-line"><text>风扇</text>
+      <switch checked="{{s1.fan}}" bindchange="onSwitch" data-key="fan" data-slave="1"/>
+    </view>
+
+    <view class="switch-line"><text>水泵</text>
+      <switch checked="{{s1.bump}}" bindchange="onSwitch" data-key="bump" data-slave="1"/>
+    </view>
+  </view>
+</view>
+
+<!-- ========== 从机2 实时数据与控制 ========== -->
+<view class="section">
+  <view class="title">从机 2（实时数据）</view>
+  <view class="card">
+    <view class="grid3">
+      <view class="kv"><text class="label">光照(Lux)</text><text class="val">{{s2.light}}</text></view>
+      <view class="kv"><text class="label">土壤湿度(%)</text><text class="val">{{s2.soil_humi}}</text></view>
+      <view class="kv"><text class="label">土壤温度(°C)</text><text class="val">{{s2.soil_temp}}</text></view>
+      <view class="kv"><text class="label">CO₂(ppm)</text><text class="val">{{s2.co2}}</text></view>
+      <view class="kv"><text class="label">空气温度(°C)</text><text class="val">{{s2.air_temp}}</text></view>
+      <view class="kv"><text class="label">空气湿度(%RH)</text><text class="val">{{s2.air_humi}}</text></view>
+    </view>
+
+    <view class="switch-line"><text>照明</text>
+      <switch checked="{{s2.led}}" bindchange="onSwitch" data-key="led" data-slave="2"/>
+    </view>
+
+    <view class="switch-line"><text>风扇</text>
+      <switch checked="{{s2.fan}}" bindchange="onSwitch" data-key="fan" data-slave="2"/>
+    </view>
+
+    <view class="switch-line"><text>水泵</text>
+      <switch checked="{{s2.bump}}" bindchange="onSwitch" data-key="bump" data-slave="2"/>
+    </view>
+  </view>
+</view>
+
+<!-- ========== 阈值与自动模式（可下发） ========== -->
+<view class="section">
+  <view class="title">阈值与模式（可下发）</view>
+  <view class="card">
+
+    <!-- 阈值网格：3 列，10 个输入框
+         重要：加了 bindfocus / bindblur 做“编辑锁”，防止输入时被轮询回填覆盖
+         data-field 告诉 index.js 这是哪个字段
+    -->
+    <view class="grid3">
+      <view class="vstack">
+        <text class="label">光照下限</text>
+        <input class="input" type="number"
+               value="{{limits.light_low}}"
+               data-field="light_low"
+               bindinput="onLimitInput"
+               bindfocus="onLimitFocus"
+               bindblur="onLimitBlur"
+               placeholder="int"/>
+      </view>
+
+      <view class="vstack">
+        <text class="label">光照上限</text>
+        <input class="input" type="number"
+               value="{{limits.light_high}}"
+               data-field="light_high"
+               bindinput="onLimitInput"
+               bindfocus="onLimitFocus"
+               bindblur="onLimitBlur"
+               placeholder="int"/>
+      </view>
+
+      <view class="vstack">
+        <text class="label">CO₂下限</text>
+        <input class="input" type="number"
+               value="{{limits.co2_low}}"
+               data-field="co2_low"
+               bindinput="onLimitInput"
+               bindfocus="onLimitFocus"
+               bindblur="onLimitBlur"
+               placeholder="int"/>
+      </view>
+
+      <view class="vstack">
+        <text class="label">CO₂上限</text>
+        <input class="input" type="number"
+               value="{{limits.co2_high}}"
+               data-field="co2_high"
+               bindinput="onLimitInput"
+               bindfocus="onLimitFocus"
+               bindblur="onLimitBlur"
+               placeholder="int"/>
+      </view>
+
+      <view class="vstack">
+        <text class="label">土壤湿度下限</text>
+        <input class="input" type="number"
+               value="{{limits.soilHumi_low}}"
+               data-field="soilHumi_low"
+               bindinput="onLimitInput"
+               bindfocus="onLimitFocus"
+               bindblur="onLimitBlur"
+               placeholder="int"/>
+      </view>
+
+      <view class="vstack">
+        <text class="label">土壤湿度上限</text>
+        <input class="input" type="number"
+               value="{{limits.soilHumi_high}}"
+               data-field="soilHumi_high"
+               bindinput="onLimitInput"
+               bindfocus="onLimitFocus"
+               bindblur="onLimitBlur"
+               placeholder="int"/>
+      </view>
+
+      <view class="vstack">
+        <text class="label">空气温度下限</text>
+        <!-- 温度允许小数，type 用 digit -->
+        <input class="input" type="digit"
+               value="{{limits.airTemp_low}}"
+               data-field="airTemp_low"
+               bindinput="onLimitInput"
+               bindfocus="onLimitFocus"
+               bindblur="onLimitBlur"
+               placeholder="float"/>
+      </view>
+
+      <view class="vstack">
+        <text class="label">空气温度上限</text>
+        <input class="input" type="digit"
+               value="{{limits.airTemp_high}}"
+               data-field="airTemp_high"
+               bindinput="onLimitInput"
+               bindfocus="onLimitFocus"
+               bindblur="onLimitBlur"
+               placeholder="float"/>
+      </view>
+
+      <view class="vstack">
+        <text class="label">空气湿度下限</text>
+        <input class="input" type="number"
+               value="{{limits.airHumi_low}}"
+               data-field="airHumi_low"
+               bindinput="onLimitInput"
+               bindfocus="onLimitFocus"
+               bindblur="onLimitBlur"
+               placeholder="int"/>
+      </view>
+
+      <view class="vstack">
+        <text class="label">空气湿度上限</text>
+        <input class="input" type="number"
+               value="{{limits.airHumi_high}}"
+               data-field="airHumi_high"
+               bindinput="onLimitInput"
+               bindfocus="onLimitFocus"
+               bindblur="onLimitBlur"
+               placeholder="int"/>
+      </view>
+    </view>
+
+    <!-- 自动模式开关：limits.auto_slave==1 表示开启 -->
+    <view class="switch-line" style="margin-top:10rpx;">
+      <text>自动模式</text>
+      <switch checked="{{limits.auto_slave==1}}" bindchange="onAutoSwitch"/>
+    </view>
+
+    <!-- 保存/读取 按钮 -->
+    <view class="btn-row">
+      <!-- 保存并下发：index.js 的 saveLimits() 会做 diff，只发改动项 -->
+      <button class="primary" bindtap="saveLimits">保存并下发</button>
+    </view>
+  </view>
+</view>
+
+</view>

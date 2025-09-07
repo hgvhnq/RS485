@@ -1,0 +1,53 @@
+NVIC_PriorityGroupConfig(NVIC_PriorityGroup_4);	//设置系统中断优先级分组4	 
+	NVIC_InitStructure.NVIC_IRQChannel = USART2_IRQn; 			//使能串口2中断
+	NVIC_InitStructure.NVIC_IRQChannelPreemptionPriority = 2; 	//先占优先级2级
+	NVIC_InitStructure.NVIC_IRQChannelSubPriority = 2; 			//从优先级2级
+
+NVIC_InitStructure.NVIC_IRQChannel = TIM3_IRQn;//-------------------中断选择TIM3 
+	NVIC_InitStructure.NVIC_IRQChannelPreemptionPriority = 3;//---------占先优先级0 
+	NVIC_InitStructure.NVIC_IRQChannelSubPriority = 1;//----------------从优先级3 
+
+	 	  
+	NVIC_InitStructure.NVIC_IRQChannel = TIM4_IRQn;
+	NVIC_InitStructure.NVIC_IRQChannelPreemptionPriority=2;//抢占优先级3
+	NVIC_InitStructure.NVIC_IRQChannelSubPriority = 2;		//子优先级3
+
+		NVIC_InitStructure.NVIC_IRQChannel = USART1_IRQn;
+		NVIC_InitStructure.NVIC_IRQChannelPreemptionPriority=3 ;
+		NVIC_InitStructure.NVIC_IRQChannelSubPriority = 3;	
+
+		NVIC_InitStructure.NVIC_IRQChannel = USART3_IRQn;
+		NVIC_InitStructure.NVIC_IRQChannelPreemptionPriority=5 ;
+		NVIC_InitStructure.NVIC_IRQChannelSubPriority = 5;	
+
+系统使用优先级分组 4（4 位抢占优先级，0 位子优先级），因此实际优先级仅由抢占优先级数值和IRQ 通道号（硬件默认顺序）决定。
+STM32F103C8T6 中，IRQ 通道号越小，在抢占优先级相同时，硬件默认优先级越高（先响应）。
+各中断的 IRQ 通道号（STM32F103C8T6）：
+中断名称	抢占优先级	IRQ 通道号（STM32F103C8T6）
+TIM3_IRQn	3	29
+TIM4_IRQn	2	30
+USART1_IRQn	3	37
+USART2_IRQn	2	38
+USART3_IRQn	5	39
+最终优先级排序（从高到低）：
+TIM4_IRQn（抢占优先级 = 2，IRQ=30）
+USART2_IRQn（抢占优先级 = 2，IRQ=38）
+以上两者抢占优先级相同，但 TIM4 的 IRQ 通道号更小（30 < 38），因此 TIM4 优先于 USART2。
+TIM3_IRQn（抢占优先级 = 3，IRQ=29）
+USART1_IRQn（抢占优先级 = 3，IRQ=37）
+以上两者抢占优先级相同，TIM3 的 IRQ 通道号更小（29 < 37），因此 TIM3 优先于 USART1。
+USART3_IRQn（抢占优先级 = 5，IRQ=39）
+抢占优先级最高（数值最大），优先级最低。
+
+
+
+总结：
+在 STM32F103C8T6 上，你的中断响应顺序为：
+TIM4_IRQn > USART2_IRQn > TIM3_IRQn > USART1_IRQn > USART3_IRQn
+
+
+
+高抢占优先级（数值小）的中断可以打断低抢占优先级的中断（如 TIM4 可以打断 TIM3、USART1、USART3 的执行）。
+抢占优先级相同的中断，无法相互嵌套，同时触发时按 IRQ 通道号从小到大依次响应（硬件默认规则）。
+
+
